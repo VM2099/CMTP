@@ -545,7 +545,7 @@ struct VID_accepted_port* find_accepted_port_by_name(struct VID_accepted_port* v
     return NULL;
 }
 
-struct VID_accepted_port* find_accepted_port_by_VID(struct VID_accepted_port* vap_head, char *VID_name){
+struct VID_accepted_port* find_accepted_port_by_VID(struct VID_accepted_port* vap_head, char *VID_name){// should add a check if the VID isUP or not
 
     size_t dest_VID_len = strlen(VID_name);
 

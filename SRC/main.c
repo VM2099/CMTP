@@ -61,7 +61,7 @@ extern int socketfd;
 /*
  * Function prototypes to handle each type of MTP message that can be received.
 */
-void handle_receive_hello_NR(unsigned char* recvBuffer_MTP,char* recvOnEtherPort);
+void handle_receive_hello_NR(unsigned char* recvBuffer_MTP,char* recvOnEtherPort); //hello no response-- handles the msg sent by the TOT, announcing i am here
 void handle_receive_join_req(unsigned char* recvBuffer_MTP,char* recvOnEtherPort);
 void handle_receive_join_res(unsigned char* recvBuffer_MTP,char* recvOnEtherPort);
 void handle_receive_join_ack(unsigned char* recvBuffer_MTP,char* recvOnEtherPort);
@@ -635,8 +635,8 @@ void handle_receive_keep_alive(char* recvOnEtherPort){
         // update receive time of receive keep alive message
     if((cp_temp = find_control_port_by_name(cp_head,recvOnEtherPort))){ // find the receive port
 
-        if(cp_temp->fail_type == DETECT_FAIL) return;
-        else if(cp_temp->fail_type == MISS_FAIL) cp_temp->fail_type = 0;
+        if(cp_temp->fail_type == DETECT_FAIL) return; // hw failure
+        else if(cp_temp->fail_type == MISS_FAIL) cp_temp->fail_type = 0;// missing hellos
 
         long long current_timestamp = get_milli_sec(&current_time); // get current time stamp
 
@@ -651,8 +651,8 @@ void handle_receive_keep_alive(char* recvOnEtherPort){
                 uint16_t numOfVID = 0;
                 printf("--------Turn on for port %s after received 3 KEEP ALIVE message --------\n",cp_temp->port_name);
                 
-                //recover code here
-                if((vap_temp = find_accepted_port_by_name(vap_head,cp_temp->port_name))){ // downstream port recovered
+                //recover code here ??doubt---
+                if((vap_temp = find_accepted_port_by_name(vap_head,cp_temp->port_name))){ // downstream port recovered i????if this is not spine but have only downstream code....how is this branch ok?
                     if(is_all_offered_ports_down(vop_head) && !mtpConfig.isTopSpine){
                         cp_temp->isUP = 1;
                         numOfVID = get_all_accepted_VIDs(vap_head, temp_2d_array);
@@ -668,7 +668,7 @@ void handle_receive_keep_alive(char* recvOnEtherPort){
                             if(cp_temp2->isUP){ 
                                 // send
                                 printf("Sent recover at time %lld\n",get_milli_sec(&current_time));
-                                send_recover_update(cp_temp2->port_name,temp_2d_array,numOfVID,UNREACHABLE_OPTION);
+                                send_recover_update(cp_temp2->port_name,temp_2d_array,numOfVID,UNREACHABLE_OPTION);//UNREACHABLE_OPTION: process this VID list against your unreachable table" (i.e. remove them, since they're back)
                             }else{ // store 
                                 // prn_head = add_to_port_recover_notification_table(prn_head, cp_temp2->port_name, copy_VID_table(vap_temp->VID_head), UNREACHABLE_OPTION);
                             }
@@ -676,7 +676,7 @@ void handle_receive_keep_alive(char* recvOnEtherPort){
                         
                         cp_temp->isUP = 1;
                     }
-                }else{
+                }else{//for upstream port is recovering
                     if(is_all_offered_ports_down(vop_head) && !mtpConfig.isLeaf){
                         cp_temp->isUP = 1;
                         for(vap_temp = vap_head;vap_temp;vap_temp = vap_temp->next){
