@@ -6,6 +6,11 @@
 #include <time.h>
 #include <signal.h>
 
+#include <sys/epoll.h>   // epoll: sleep until a socket has a packet
+#include <errno.h>       // errno / EINTR for epoll_wait
+
+#define MAX_EVENTS 4          // most sockets we wait on at once
+#define EPOLL_TIMEOUT_MS 10   // wake at least every 10 ms
 /*
  * Custom MTP imports.
  */
