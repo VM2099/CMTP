@@ -5,12 +5,15 @@
 #include <stdlib.h>
 #include <time.h>
 #include <signal.h>
-
-#include <sys/epoll.h>   // epoll: sleep until a socket has a packet
+#include <sys/epoll.h>   // epoll: sleep until a socket has a packet (hardware-interrupt driven)
 #include <errno.h>       // errno / EINTR for epoll_wait
 
-#define MAX_EVENTS 4          // most sockets we wait on at once
-#define EPOLL_TIMEOUT_MS 10   // wake at least every 10 ms
+/*
+ * epoll settings (packet interrupt, adapted from Rohit's epoll_recv_test.c).
+ */
+#define MAX_EVENTS 4          // most sockets we wait on at once (sockMTP, sockIP, later netlink)
+#define EPOLL_TIMEOUT_MS 10   // wake at least every 10 ms so keep-alives and DEAD_TIMER checks still run
+
 /*
  * Custom MTP imports.
  */
@@ -171,6 +174,45 @@ int main(int argc, char **argv)
 	}
 
     /*
+        PACKET INTERRUPT SET-UP (adapted from Rohit's epoll_recv_test.c)
+        -----------------------------------------------------------------------------
+        Create one epoll instance and register the receive sockets with it.
+        epoll_wait() in the main loop then sleeps until the kernel reports that a
+        packet has arrived (or the timeout passes), instead of spinning on recvfrom().
+        -----------------------------------------------------------------------------
+    */
+    int epfd = epoll_create1(0);
+    if(epfd < 0)
+    {
+        perror("Error: epoll_create1()");
+        exit(1);
+    }
+
+    struct epoll_event ev;                 // used to register one socket at a time
+    struct epoll_event events[MAX_EVENTS]; // filled in by epoll_wait() with the ready sockets
+
+    // Every node listens for MTP frames (ethertype 0x8850).
+    ev.events = EPOLLIN;
+    ev.data.fd = sockMTP;
+    if(epoll_ctl(epfd, EPOLL_CTL_ADD, sockMTP, &ev) < 0)
+    {
+        perror("Error: epoll_ctl(sockMTP)");
+        exit(1);
+    }
+
+    // Only a leaf reads IPv4 packets from its compute port (same rule as the main loop).
+    if(mtpConfig.isLeaf)
+    {
+        ev.events = EPOLLIN;
+        ev.data.fd = sockIP;
+        if(epoll_ctl(epfd, EPOLL_CTL_ADD, sockIP, &ev) < 0)
+        {
+            perror("Error: epoll_ctl(sockIP)");
+            exit(1);
+        }
+    }
+
+    /*
         Builds the Ethernet II header used for each control interface when sending a message. 
         For each control interface, the header is generated as:
         [FF:FF:FF:FF:FF:FF] | [SMAC] | [0x8850]
@@ -236,6 +278,19 @@ int main(int argc, char **argv)
     // Receive and send messages until the MTP implementation is stopped.
     while(1)
     {
+        /*
+            Sleep until a registered socket has a packet, or EPOLL_TIMEOUT_MS passes.
+            The rest of the loop body is unchanged: the MSG_DONTWAIT recvfrom() calls
+            below read the packet if one woke us, or return at once if the timeout did.
+        */
+        int nfds = epoll_wait(epfd, events, MAX_EVENTS, EPOLL_TIMEOUT_MS);
+        if(nfds < 0)
+        {
+            if(errno == EINTR) continue;   // interrupted by a signal: just wait again
+            perror("Error: epoll_wait()");
+            exit(1);
+        }
+
         recv_len_MTP = recvfrom(sockMTP, recvBuffer_MTP, MAX_BUFFER_SIZE, MSG_DONTWAIT, (struct sockaddr*) &src_addr_MTP, &addr_len_MTP); // listening MTP packet
 
         // If the incoming frame has data, parse and analyze it.
@@ -245,46 +300,48 @@ int main(int argc, char **argv)
             if_indextoname(tcIP, recvOnEtherPort);     // if_indextoname - map a network interface index to its corresponding name,built in fn.
                 // change name new_node - new connection    
 
-            // If the message comes on eth0, do not process.
-            if ((strcmp(recvOnEtherPort, "eth0")) == 0)
-            { 
-                continue;
-            }
-
-            // Bytes 0-13 are the Ethernet II header, byte 14 starts the MTP header, whatever type it might be.
-            uint8_t MSGType = recvBuffer_MTP[14];
-
-            switch(MSGType)
+            /*
+                Ignore frames that arrive on eth0 (management port), but do NOT use
+                'continue' here: with epoll, 'continue' would also skip the per-port
+                keep-alive / DETECT_FAIL / MISS_FAIL checks at the bottom of the loop.
+            */
+            if (strcmp(recvOnEtherPort, "eth0") != 0)
             {
-                case MTP_TYPE_HELLONR_MSG:
-                    handle_receive_hello_NR(recvBuffer_MTP, recvOnEtherPort); // hello no response
-                    break;
-                case MTP_TYPE_JOIN_REQ:
-                    handle_receive_join_req(recvBuffer_MTP, recvOnEtherPort); // join request
-                    break; 
-                case MTP_TYPE_JOIN_RES:
-                    handle_receive_join_res(recvBuffer_MTP, recvOnEtherPort); // join response
-                    break;                                 
-                case MTP_TYPE_JOIN_ACK: 
-                    handle_receive_join_ack(recvBuffer_MTP, recvOnEtherPort); // join acknowledge
-                    break;
-                case MTP_TYPE_START_HELLO:
-                    handle_receive_start_hello(recvOnEtherPort);              // start sending hello
-                    break;
-                case MTP_TYPE_DATA_MSG:                                       // compute node data
-                    handle_receive_data_msg(recvBuffer_MTP, recvOnEtherPort,recv_len_MTP); 
-                    break;
-                case MTP_TYPE_KEEP_ALIVE:
-                    handle_receive_keep_alive(recvOnEtherPort);               // keep alive message
-                    break;
-                case MTP_TYPE_FAILURE_UPDATE: 
-                    handle_receive_failure_update(recvBuffer_MTP, recvOnEtherPort,recv_len_MTP); // failure message
-                    break;
-                case MTP_TYPE_RECOVER_UPDATE:
-                    handle_receive_recover_update(recvBuffer_MTP, recvOnEtherPort);              // recover message
-                    break;
-                default:
-                    break;
+                // Bytes 0-13 are the Ethernet II header, byte 14 starts the MTP header, whatever type it might be.
+                uint8_t MSGType = recvBuffer_MTP[14];
+
+                switch(MSGType)
+                {
+                    case MTP_TYPE_HELLONR_MSG:
+                        handle_receive_hello_NR(recvBuffer_MTP, recvOnEtherPort); // hello no response
+                        break;
+                    case MTP_TYPE_JOIN_REQ:
+                        handle_receive_join_req(recvBuffer_MTP, recvOnEtherPort); // join request
+                        break; 
+                    case MTP_TYPE_JOIN_RES:
+                        handle_receive_join_res(recvBuffer_MTP, recvOnEtherPort); // join response
+                        break;                                 
+                    case MTP_TYPE_JOIN_ACK: 
+                        handle_receive_join_ack(recvBuffer_MTP, recvOnEtherPort); // join acknowledge
+                        break;
+                    case MTP_TYPE_START_HELLO:
+                        handle_receive_start_hello(recvOnEtherPort);              // start sending hello
+                        break;
+                    case MTP_TYPE_DATA_MSG:                                       // compute node data
+                        handle_receive_data_msg(recvBuffer_MTP, recvOnEtherPort,recv_len_MTP); 
+                        break;
+                    case MTP_TYPE_KEEP_ALIVE:
+                        handle_receive_keep_alive(recvOnEtherPort);               // keep alive message
+                        break;
+                    case MTP_TYPE_FAILURE_UPDATE: 
+                        handle_receive_failure_update(recvBuffer_MTP, recvOnEtherPort,recv_len_MTP); // failure message
+                        break;
+                    case MTP_TYPE_RECOVER_UPDATE:
+                        handle_receive_recover_update(recvBuffer_MTP, recvOnEtherPort);              // recover message
+                        break;
+                    default:
+                        break;
+                }
             }
         }
 
@@ -299,13 +356,14 @@ int main(int argc, char **argv)
                 
                 if_indextoname(tcIP, recvOnEtherPort); // Map a network interface index to its corresponding name.
 
-                // If the message comes on eth0, do not process.
-                if (!strcmp(recvOnEtherPort, "eth0"))
-                { 
-                    continue; 
+                /*
+                    Ignore IPv4 from eth0 (management port, e.g. SSH), but do NOT use
+                    'continue': the per-port keep-alive checks below must still run.
+                */
+                if (strcmp(recvOnEtherPort, "eth0") != 0)
+                {
+                    handle_receive_from_server(recvBuffer_IP,recvOnEtherPort, recv_len_IP); // send data msg here
                 }
-                
-                handle_receive_from_server(recvBuffer_IP,recvOnEtherPort, recv_len_IP); // send data msg here
             }
         }
 
