@@ -288,6 +288,7 @@ int main(int argc, char **argv)
         {
             if(errno == EINTR) continue;   // interrupted by a signal: just wait again
             perror("Error: epoll_wait()");
+            printf("\n packet interrupt ");
             exit(1);
         }
 
@@ -1866,7 +1867,6 @@ void handle_receive_from_server(unsigned char* recvBuffer_IP,char* recvOnEtherPo
     hash_str[1] = src_ip_4;
     hash_str[2] = dest_ip_3;
     hash_str[3] = dest_ip_4;
-
     uint32_t hash_code = jenkins_one_at_a_time_hash(hash_str,4); // hash src VID and dest VID
     size_t available_offered_port_num = count_available_offered_port(vop_head,temp_2d_array,dest_VID_str);
     if(!available_offered_port_num){
