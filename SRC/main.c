@@ -289,12 +289,22 @@ int main(int argc, char **argv)
         int nfds = epoll_wait(epfd, events, MAX_EVENTS, EPOLL_TIMEOUT_MS);
         if(nfds < 0)
         {
+            printf("inside epoll_wait an interrupt detected\n");
             if(errno == EINTR) continue;   // interrupted by a signal: just wait again
             perror("Error: epoll_wait()");
-            printf("inside epoll_wait\n");
+            
             exit(1);
         }
 
+         // ---- NEW: show that epoll_wait woke up because a compute packet arrived ----
+        for(int i = 0; i < nfds; i++)
+        {
+            if(events[i].data.fd == sockIP)
+            {
+                printf("\n[epoll] woke up: packet ready on sockIP (nfds=%d) at %lld\n",
+                       nfds, get_milli_sec(&current_time));
+            }
+        }//--------------remove later
         recv_len_MTP = recvfrom(sockMTP, recvBuffer_MTP, MAX_BUFFER_SIZE, MSG_DONTWAIT, (struct sockaddr*) &src_addr_MTP, &addr_len_MTP); // listening MTP packet
 
         // If the incoming frame has data, parse and analyze it.
