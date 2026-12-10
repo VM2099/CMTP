@@ -351,7 +351,7 @@ int main(int argc, char **argv)
             // A link changed state. Rohit's recv lines (his while(1) is replaced by epoll_wait above).
             if(events[i].data.fd == sock_fd)
             {
-                printf("\n[interrupt] link change received on netlink (fd=%d) at %lld\n",
+                printf("\n[interrupt] link changed state received on netlink (fd=%d) at %lld\n",
                        events[i].data.fd, get_milli_sec(&current_time));
                 ssize_t len = recv(sock_fd, buffer, sizeof(buffer), 0);
                 if (len < 0) {
