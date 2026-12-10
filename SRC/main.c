@@ -21,6 +21,7 @@
 #include "mtp_struct.h"
 #include "mtp_build.h"
 #include "config.h"
+#include "mtp_netlink.h"   // interface interrupt (Rohit's netlink code)
 
 /*
  * Configuration variables
@@ -216,6 +217,46 @@ int main(int argc, char **argv)
     }
 
     /*
+        INTERFACE INTERRUPT SET-UP (Rohit's interrupt_intfce.c, main(), lines as-is)
+        -----------------------------------------------------------------------------
+        A netlink socket subscribed to RTMGRP_LINK: the kernel sends a message to it
+        whenever an interface changes state. Registered on every node (leaf, spine, ToF).
+        -----------------------------------------------------------------------------
+    */
+    int sock_fd;
+    struct sockaddr_nl sa;
+    char buffer[BUFFER_SIZE];
+
+    // Create a netlink socket
+    sock_fd = socket(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE);
+    if (sock_fd < 0) {
+        perror("socket");
+        exit(EXIT_FAILURE);
+    }
+
+    // Bind the socket
+    memset(&sa, 0, sizeof(sa));
+    sa.nl_family = AF_NETLINK;
+    sa.nl_groups = RTMGRP_LINK; // Listen for link status changes
+
+    if (bind(sock_fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
+        perror("bind");
+        close(sock_fd);
+        exit(EXIT_FAILURE);
+    }
+
+    printf("Listening for interface changes...\n");
+
+    // ADDED (MR-MTP): wait for netlink messages in the same epoll set as sockMTP / sockIP
+    ev.events = EPOLLIN;
+    ev.data.fd = sock_fd;
+    if(epoll_ctl(epfd, EPOLL_CTL_ADD, sock_fd, &ev) < 0)
+    {
+        perror("Error: epoll_ctl(sock_fd)");
+        exit(1);
+    }
+
+    /*
         Builds the Ethernet II header used for each control interface when sending a message. 
         For each control interface, the header is generated as:
         [FF:FF:FF:FF:FF:FF] | [SMAC] | [0x8850]
@@ -299,12 +340,29 @@ int main(int argc, char **argv)
          // ---- NEW: show that epoll_wait woke up because a compute packet arrived ----
         for(int i = 0; i < nfds; i++)
         {
+            // EVENT 1: a compute packet (ping) arrived on sockIP
             if(events[i].data.fd == sockIP)
             {
-                printf("\n[epoll] woke up: packet ready on sockIP (nfds=%d) at %lld\n",
-                       nfds, get_milli_sec(&current_time));
+                printf("\n[interrupt] packet received on sockIP (fd=%d) at %lld\n",
+                       events[i].data.fd, get_milli_sec(&current_time));
             }
-        }//--------------remove later
+
+            // EVENT 3: the kernel reported a link change on the netlink socket
+            // A link changed state. Rohit's recv lines (his while(1) is replaced by epoll_wait above).
+            if(events[i].data.fd == sock_fd)
+            {
+                printf("\n[interrupt] link change received on netlink (fd=%d) at %lld\n",
+                       events[i].data.fd, get_milli_sec(&current_time));
+                ssize_t len = recv(sock_fd, buffer, sizeof(buffer), 0);
+                if (len < 0) {
+                    perror("recv");
+                    close(sock_fd);
+                    exit(EXIT_FAILURE);
+                }
+
+                process_netlink_message((struct nlmsghdr *)buffer, len);
+            }
+        }   // keep this loop: it dispatches sock_fd (netlink). Only the sockIP printf is debug output.
         recv_len_MTP = recvfrom(sockMTP, recvBuffer_MTP, MAX_BUFFER_SIZE, MSG_DONTWAIT, (struct sockaddr*) &src_addr_MTP, &addr_len_MTP); // listening MTP packet
 
         // If the incoming frame has data, parse and analyze it.
@@ -382,64 +440,12 @@ int main(int argc, char **argv)
         }
 
         // Send KEEP ALIVE and check the fail of the port
-        uint8_t working_port_num = get_all_ethernet_interface2(temp_2d_port_array);
+        // (link down / link up detection now comes from netlink: handle_link_down() / handle_link_up() below)
         for(cp_temp = cp_head;cp_temp;cp_temp = cp_temp->next)
         {
             if(!cp_temp->start) continue;
 
             if(cp_temp->last_received_time){ // run the code in this block after received first keep alive message
-
-                int alive = check_port_is_alive(temp_2d_port_array,working_port_num,cp_temp->port_name); // immediate detect
-                
-                // port fail
-                if(!alive && cp_temp->isUP)
-                { 
-                    // from up to down
-                    cp_temp->isUP = 0;
-                    cp_temp->fail_type = DETECT_FAIL;
-                    cp_temp->continue_count = 0; // reset continue count
-                    printf("Stop sending and receiving message due to immediate failure\n");
-                    printf("Detected a failure, shut down port %s at time %lld\n",cp_temp->port_name,get_milli_sec(&current_time));
-
-                    if(!mtpConfig.isTopSpine && is_all_offered_ports_down(vop_head)){
-                        printf("All upstream ports down, sending all accepted VIDs from downstream ports\n");
-                        numOfVID = get_all_accepted_VIDs(vap_head, temp_2d_array);
-                        for(vap_temp = vap_head;vap_temp;vap_temp = vap_temp->next){
-                            if(vap_temp->cp->isUP){
-                                send_failure_update(vap_temp->port_name, temp_2d_array,numOfVID, REACHABLE_OPTION);
-                            }
-                        }
-                    }else if(find_accepted_port_by_name(vap_head,cp_temp->port_name)){
-                        printf("Failed on downstream port\n");
-                        numOfVID = get_accepted_VIDs_by_port_name(vap_head, cp_temp->port_name, temp_2d_array);
-                        for(struct control_port* cp_temp2 = cp_head;cp_temp2;cp_temp2 = cp_temp2->next){
-                            if(cp_temp2->isUP){
-                                send_failure_update(cp_temp2->port_name,temp_2d_array,numOfVID, UNREACHABLE_OPTION);                
-                            }
-                        }        
-                    }else{ // upstream port
-                        printf("Failed on upstream port\n");
-                        if(!is_unreachable_and_reachable_empty(vop_head)){
-                            printf("All upstream ports are not clean, sending blocked VID from downstream ports\n");
-                            if((numOfVID = get_unreachable_VIDs_from_offered_ports(vop_head, temp_2d_array))){
-                                for(vop_temp = vop_head;vop_temp;vop_temp = vop_temp->next){ // send black 
-                                    if(vop_temp->cp->isUP){
-                                        send_failure_update(vop_temp->port_name, temp_2d_array, numOfVID, UNREACHABLE_OPTION);
-                                    }
-                                }
-                            }
-                        }else{
-                            printf("Some upstream ports are clean, DONE\n");
-                        }    
-                    }
-                }
-
-                // port come back
-                else if(alive && cp_temp->fail_type == DETECT_FAIL)
-                { 
-                    printf("\nPort %s is back at time %lld\n",cp_temp->port_name,get_milli_sec(&current_time));
-                    cp_temp->fail_type = 0;
-                }
 
                 if(cp_temp->fail_type) continue;
 
@@ -952,5 +958,83 @@ void handle_receive_from_server(unsigned char* recvBuffer_IP,char* recvOnEtherPo
 
         find_control_port_by_name(cp_head,temp_2d_array[hash_code % available_offered_port_num])->last_sent_time = get_milli_sec(&current_time);
         route_data_from_tor_to_spine(temp_2d_array[hash_code % available_offered_port_num], src_VID, dest_VID, ip_header_with_payload, recv_len_IP - 14); 
+    }
+}
+
+
+/*
+    INTERFACE INTERRUPT HANDLERS (called from Rohit's process_netlink_message() in mtp_netlink.c)
+    -----------------------------------------------------------------------------
+    The "port fail" and "port come back" blocks below are moved UNCHANGED from the
+    per-port loop in main(). What used to be "!alive" (port missing from getifaddrs)
+    is now a netlink DOWN message; "alive" is now a netlink UP message.
+    The guards are the conditions the old loop checked before reaching these blocks.
+    -----------------------------------------------------------------------------
+*/
+void handle_link_down(char *if_name)
+{
+    uint16_t numOfVID = 0; // was a local in main(); the moved block needs its own
+
+    cp_temp = find_control_port_by_name(cp_head, if_name);
+    if(cp_temp == NULL) return;                 // not an MTP port (eth0, lo, compute port...)
+    if(!cp_temp->start) return;                 // old loop: if(!cp_temp->start) continue;
+    if(!cp_temp->last_received_time) return;    // old loop: only after the first keep alive
+
+    // port fail
+    if(cp_temp->isUP)
+    { 
+        // from up to down
+        cp_temp->isUP = 0;
+        cp_temp->fail_type = DETECT_FAIL;
+        cp_temp->continue_count = 0; // reset continue count
+        printf("Stop sending and receiving message due to immediate failure\n");
+        printf("Detected a failure, shut down port %s at time %lld\n",cp_temp->port_name,get_milli_sec(&current_time));
+
+        if(!mtpConfig.isTopSpine && is_all_offered_ports_down(vop_head)){
+            printf("All upstream ports down, sending all accepted VIDs from downstream ports\n");
+            numOfVID = get_all_accepted_VIDs(vap_head, temp_2d_array);
+            for(vap_temp = vap_head;vap_temp;vap_temp = vap_temp->next){
+                if(vap_temp->cp->isUP){
+                    send_failure_update(vap_temp->port_name, temp_2d_array,numOfVID, REACHABLE_OPTION);
+                }
+            }
+        }else if(find_accepted_port_by_name(vap_head,cp_temp->port_name)){
+            printf("Failed on downstream port\n");
+            numOfVID = get_accepted_VIDs_by_port_name(vap_head, cp_temp->port_name, temp_2d_array);
+            for(struct control_port* cp_temp2 = cp_head;cp_temp2;cp_temp2 = cp_temp2->next){
+                if(cp_temp2->isUP){
+                    send_failure_update(cp_temp2->port_name,temp_2d_array,numOfVID, UNREACHABLE_OPTION);                
+                }
+            }        
+        }else{ // upstream port
+            printf("Failed on upstream port\n");
+            if(!is_unreachable_and_reachable_empty(vop_head)){
+                printf("All upstream ports are not clean, sending blocked VID from downstream ports\n");
+                if((numOfVID = get_unreachable_VIDs_from_offered_ports(vop_head, temp_2d_array))){
+                    for(vop_temp = vop_head;vop_temp;vop_temp = vop_temp->next){ // send black 
+                        if(vop_temp->cp->isUP){
+                            send_failure_update(vop_temp->port_name, temp_2d_array, numOfVID, UNREACHABLE_OPTION);
+                        }
+                    }
+                }
+            }else{
+                printf("Some upstream ports are clean, DONE\n");
+            }    
+        }
+    }
+}
+
+void handle_link_up(char *if_name)
+{
+    cp_temp = find_control_port_by_name(cp_head, if_name);
+    if(cp_temp == NULL) return;                 // not an MTP port
+    if(!cp_temp->start) return;
+    if(!cp_temp->last_received_time) return;
+
+    // port come back
+    if(cp_temp->fail_type == DETECT_FAIL)
+    { 
+        printf("\nPort %s is back at time %lld\n",cp_temp->port_name,get_milli_sec(&current_time));
+        cp_temp->fail_type = 0;
     }
 }
