@@ -202,8 +202,8 @@ int main(int argc, char **argv)
         printf("listening for MTP packets\n");
         exit(1);
     }
-    printf("[TIMER] HELLO_TIMER=%d ms, DEAD_TIMER=%d ms, EPOLL_TIMEOUT_MS=%d ms\n",
-           HELLO_TIMER, DEAD_TIMER, EPOLL_TIMEOUT_MS);
+    printf("[TIMER] HELLO_TIMER=%d ms, HELLO_TOLERANCE=%d ms, DEAD_TIMER=%d ms, EPOLL_TIMEOUT_MS=%d ms\n",
+           HELLO_TIMER, HELLO_TOLERANCE, DEAD_TIMER, EPOLL_TIMEOUT_MS);
 
     // Only a leaf reads IPv4 packets from its compute port (same rule as the main loop).
     if(mtpConfig.isLeaf)
@@ -354,6 +354,26 @@ int main(int argc, char **argv)
                 printf("[TIMER] wake: other fd %d (netlink?) at %lld\n", events[i].data.fd, wake_time);
         }
 
+
+        // ---- Keep-alive send: checked on EVERY wake-up, sent only if HELLO_TIMER has passed ----
+        for(cp_temp = cp_head; cp_temp; cp_temp = cp_temp->next)
+        {
+            if(!cp_temp->start) continue;     // handshake not finished on this port yet
+            if(cp_temp->fail_type) continue;  // port failed (DETECT_FAIL / MISS_FAIL): don't send
+
+            long long current_timestamp = get_milli_sec(&current_time);
+            if(current_timestamp - cp_temp->last_sent_time >= HELLO_TIMER - HELLO_TOLERANCE)   // hello time is up for this port
+            {
+                if(send_keep_alive(cp_temp->port_name) != -1)
+                {
+                    long long sent_now = get_milli_sec(&current_time);
+                    printf("[TIMER] SENT keep-alive on %s at %lld (gap %lld ms)\n",
+                           cp_temp->port_name, sent_now, sent_now - cp_temp->last_sent_time);
+                    cp_temp->last_sent_time = sent_now;
+                }
+            }
+        }
+
          // ---- NEW: show that epoll_wait woke up because a compute packet arrived ----
         for(int i = 0; i < nfds; i++)
         {
@@ -364,6 +384,7 @@ int main(int argc, char **argv)
                        events[i].data.fd, get_milli_sec(&current_time));
             }
 
+            // EVENT 2 is epoll wait time out ...which is nfds==0
             // EVENT 3: the kernel reported a link change on the netlink socket
             // A link changed state. Rohit's recv lines (his while(1) is replaced by epoll_wait above).
             if(events[i].data.fd == sock_fd)
@@ -514,19 +535,19 @@ int main(int argc, char **argv)
                 }
             }
 
-            long long current_timestamp = get_milli_sec(&current_time);
-            // send hello keep live
-            if(current_timestamp - cp_temp->last_sent_time >= HELLO_TIMER){ // send keep alive message if condition met
-                // printf("Send before time %lld\n",current_timestamp);
-                if(send_keep_alive(cp_temp->port_name) != -1){ // send here
-                    // // printf("Sent KEEP ALIVE at time = %lld, update last sent time for port %s \n",get_milli_sec(&current_time),cp_temp->port_name);
-                    // cp_temp->last_sent_time = get_milli_sec(&current_time); // update send time
-                    long long sent_now = get_milli_sec(&current_time);
-                    printf("[TIMER] SENT keep-alive on %s at %lld (gap %lld ms)\n",
-                           cp_temp->port_name, sent_now, sent_now - cp_temp->last_sent_time);
-                    cp_temp->last_sent_time = sent_now; // update send time
-                }
-            }
+            // long long current_timestamp = get_milli_sec(&current_time);
+            // // send hello keep live
+            // if(current_timestamp - cp_temp->last_sent_time >= HELLO_TIMER){ // send keep alive message if condition met
+            //     // printf("Send before time %lld\n",current_timestamp);
+            //     if(send_keep_alive(cp_temp->port_name) != -1){ // send here
+            //         // // printf("Sent KEEP ALIVE at time = %lld, update last sent time for port %s \n",get_milli_sec(&current_time),cp_temp->port_name);
+            //         // cp_temp->last_sent_time = get_milli_sec(&current_time); // update send time
+            //         long long sent_now = get_milli_sec(&current_time);
+            //         printf("[TIMER] SENT keep-alive on %s at %lld (gap %lld ms)\n",
+            //                cp_temp->port_name, sent_now, sent_now - cp_temp->last_sent_time);
+            //         cp_temp->last_sent_time = sent_now; // update send time
+            //     }
+            // }
         } // End of control port status check for loop.
     } // End of infinite while loop.     
 } // End of main function.
