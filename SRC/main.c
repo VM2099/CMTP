@@ -12,8 +12,8 @@
  * epoll settings (packet interrupt, adapted from Rohit's epoll_recv_test.c).
  */
 #define MAX_EVENTS 4          // most sockets we wait on at once (sockMTP, sockIP, later netlink)
-#define EPOLL_TIMEOUT_MS 10   // wake at least every 10 ms so keep-alives and DEAD_TIMER checks still run
-
+//#define EPOLL_TIMEOUT_MS 10   // wake at least every 10 ms so keep-alives and DEAD_TIMER checks still run
+#define EPOLL_TIMEOUT_MS HELLO_TIMER
 /*
  * Custom MTP imports.
  */
@@ -202,6 +202,8 @@ int main(int argc, char **argv)
         printf("listening for MTP packets\n");
         exit(1);
     }
+    printf("[TIMER] HELLO_TIMER=%d ms, DEAD_TIMER=%d ms, EPOLL_TIMEOUT_MS=%d ms\n",
+           HELLO_TIMER, DEAD_TIMER, EPOLL_TIMEOUT_MS);
 
     // Only a leaf reads IPv4 packets from its compute port (same rule as the main loop).
     if(mtpConfig.isLeaf)
@@ -335,6 +337,21 @@ int main(int argc, char **argv)
             perror("Error: epoll_wait()");
             
             exit(1);
+        }
+
+        long long wake_time = get_milli_sec(&current_time);
+        if(nfds == 0)//nothing arrived and the 10 s timeout ran out.
+        {
+            printf("[TIMER] wake: TIMEOUT at %lld\n", wake_time);
+        }
+        for(int i = 0; i < nfds; i++)
+        {
+            if(events[i].data.fd == sockMTP)
+                printf("[TIMER] wake: sockMTP at %lld\n", wake_time);
+            else if(events[i].data.fd == sockIP)
+                printf("[TIMER] wake: sockIP at %lld\n", wake_time);
+            else
+                printf("[TIMER] wake: other fd %d (netlink?) at %lld\n", events[i].data.fd, wake_time);
         }
 
          // ---- NEW: show that epoll_wait woke up because a compute packet arrived ----
@@ -502,8 +519,12 @@ int main(int argc, char **argv)
             if(current_timestamp - cp_temp->last_sent_time >= HELLO_TIMER){ // send keep alive message if condition met
                 // printf("Send before time %lld\n",current_timestamp);
                 if(send_keep_alive(cp_temp->port_name) != -1){ // send here
-                    // printf("Sent KEEP ALIVE at time = %lld, update last sent time for port %s \n",get_milli_sec(&current_time),cp_temp->port_name);
-                    cp_temp->last_sent_time = get_milli_sec(&current_time); // update send time
+                    // // printf("Sent KEEP ALIVE at time = %lld, update last sent time for port %s \n",get_milli_sec(&current_time),cp_temp->port_name);
+                    // cp_temp->last_sent_time = get_milli_sec(&current_time); // update send time
+                    long long sent_now = get_milli_sec(&current_time);
+                    printf("[TIMER] SENT keep-alive on %s at %lld (gap %lld ms)\n",
+                           cp_temp->port_name, sent_now, sent_now - cp_temp->last_sent_time);
+                    cp_temp->last_sent_time = sent_now; // update send time
                 }
             }
         } // End of control port status check for loop.
@@ -774,7 +795,8 @@ void handle_receive_keep_alive(char* recvOnEtherPort){
                 }
             }
         }
-
+        printf("[TIMER] RECV keep-alive on %s at %lld (gap %lld ms)\n",
+               recvOnEtherPort, current_timestamp, current_timestamp - cp_temp->last_received_time);
         cp_temp->last_received_time = current_timestamp; // update receive time for this port
     }
 }
