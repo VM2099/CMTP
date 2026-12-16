@@ -48,8 +48,8 @@
 #define ETH_LEN 25 // Ethernet interface naming length (ex: eth1).
 #define VID_LEN 64
 
-#define HELLO_TIMER 100 //10000 //100  originally // prior 10 in GENI.
-#define DEAD_TIMER 250 //25000 //250 originally // prior 25 in GENI.
+#define HELLO_TIMER 10000 //100  originally // prior 10 in GENI.
+#define DEAD_TIMER 25000 //250 originally // prior 25 in GENI.
 #define HELLO_TOLERANCE (HELLO_TIMER / 10)   // send up to 10% early: 1000 ms at 10 s, 10 ms at 100 ms
 
 #define DETECT_FAIL 1
