@@ -495,6 +495,7 @@ int main(int argc, char **argv)
                     cp_temp->continue_count = 0; // reset continue count
                     cp_temp->isUP = 0;
                     cp_temp->fail_type = MISS_FAIL;
+                    printf("[TBL] cp[%s] (MISS_FAIL): isUP=%d start=%d fail_type=%d\n", cp_temp->port_name, cp_temp->isUP, cp_temp->start, cp_temp->fail_type); // REMOVE LATER: code for tracking Tables on a node                                                 
 
                     printf("Stop sending and receiving message due to missing hello\n");
 
@@ -531,6 +532,7 @@ int main(int argc, char **argv)
                             printf("Some upstream ports are clean, DONE\n"); 
                         }   
                     }
+                    printf("[TBL] cp[%s] (END): isUP=%d start=%d fail_type=%d\n", cp_temp->port_name, cp_temp->isUP, cp_temp->start, cp_temp->fail_type); // REMOVE LATER: code for tracking Tables on a node
                     continue;
                 }
             }
@@ -613,7 +615,7 @@ void handle_receive_join_res(unsigned char* recvBuffer_MTP,char* recvOnEtherPort
 
     
     for(uint16_t i = 0;i < numOfVID;i++){ // add new VIDs to accepted table
-        vap_head = add_to_accepted_table(vap_head, recvOnEtherPort, temp_2d_array[i]);
+        vap_head = add_to_accepted_table(vap_head, recvOnEtherPort, temp_2d_array[i]); //
     }
 
     print_accepted_table(vap_head); // print the accepted table for debug
@@ -651,6 +653,7 @@ void handle_receive_join_ack(unsigned char* recvBuffer_MTP,char* recvOnEtherPort
         vop_temp->cp = cp_temp;
         cp_temp->isUP = 1;
         cp_temp->start = 1;
+        printf("[TBL] cp[%s] (JOIN ACK, port on): isUP=%d start=%d fail_type=%d\n", cp_temp->port_name, cp_temp->isUP, cp_temp->start, cp_temp->fail_type); // REMOVE LATER: code for tracking Tables on a node
     }
     
     send_start_hello(recvOnEtherPort);
@@ -663,6 +666,7 @@ void handle_receive_start_hello(char* recvOnEtherPort){
     cp_temp = find_control_port_by_name(cp_head,recvOnEtherPort);
     cp_temp->isUP = 1;
     cp_temp->start = 1;
+    printf("[TBL] cp[%s] (START HELLO): isUP=%d start=%d fail_type=%d\n", cp_temp->port_name, cp_temp->isUP, cp_temp->start, cp_temp->fail_type); // REMOVE LATER: code for tracking Tables on a node
 }
 
 
@@ -760,6 +764,7 @@ void handle_receive_keep_alive(char* recvOnEtherPort){
         // update receive time of receive keep alive message
     if((cp_temp = find_control_port_by_name(cp_head,recvOnEtherPort))){ // find the receive port
 
+        if(cp_temp->fail_type == MISS_FAIL) printf("[TBL] cp[%s] (keep-alive arrived): fail_type 2 -> 0, isUP=%d\n", cp_temp->port_name, cp_temp->isUP); // REMOVE LATER: code for tracking Tables on a node
         if(cp_temp->fail_type == DETECT_FAIL) return; // hw failure
         else if(cp_temp->fail_type == MISS_FAIL) cp_temp->fail_type = 0;// missing hellos
 
@@ -775,7 +780,7 @@ void handle_receive_keep_alive(char* recvOnEtherPort){
             if(cp_temp->continue_count == 3){ // received three consecutive on time keep alive, turn on this port again
                 uint16_t numOfVID = 0;
                 printf("--------Turn on for port %s after received 3 KEEP ALIVE message --------\n",cp_temp->port_name);
-                
+                                printf("[TBL] cp[%s] (RECOVERED): isUP 0 -> 1, fail_type=%d\n", cp_temp->port_name, cp_temp->fail_type); // REMOVE LATER: code for tracking Tables on a node
                 //recover code here ??doubt---
                 if((vap_temp = find_accepted_port_by_name(vap_head,cp_temp->port_name))){ // downstream port recovered i????if this is not spine but have only downstream code....how is this branch ok?
                     if(is_all_offered_ports_down(vop_head) && !mtpConfig.isTopSpine){
@@ -1029,6 +1034,7 @@ void handle_link_down(char *if_name)
         // from up to down
         cp_temp->isUP = 0;
         cp_temp->fail_type = DETECT_FAIL;
+        printf("[TBL] cp[%s] (DETECT_FAIL): isUP=%d start=%d fail_type=%d\n", cp_temp->port_name, cp_temp->isUP, cp_temp->start, cp_temp->fail_type); // REMOVE LATER: code for tracking Tables on a node
         cp_temp->continue_count = 0; // reset continue count
         printf("Stop sending and receiving message due to immediate failure\n");
         printf("Detected a failure, shut down port %s at time %lld\n",cp_temp->port_name,get_milli_sec(&current_time));
@@ -1079,5 +1085,7 @@ void handle_link_up(char *if_name)
     { 
         printf("\nPort %s is back at time %lld\n",cp_temp->port_name,get_milli_sec(&current_time));
         cp_temp->fail_type = 0;
+        printf("[TBL] cp[%s] (LINK UP): isUP=%d start=%d fail_type=%d\n", cp_temp->port_name, cp_temp->isUP, cp_temp->start, cp_temp->fail_type); // REMOVE LATER: code for tracking Tables on a node
+
     }
 }

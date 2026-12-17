@@ -1,8 +1,8 @@
-
 #include "mtp_struct.h"
 
 // ============================================ function for control_port ============================================ //
 struct control_port* add_to_control_port_table(struct control_port* cp_head, char* new_port_name){
+    printf("[TBL] add_to_control_port_table(%s): adding a port to the control port table\n", new_port_name);    // REMOVE LATER: code for tracking Tables on a node
     if(cp_head == NULL){
         cp_head = build_control_port(new_port_name);
     }else{
@@ -76,6 +76,7 @@ struct control_port* clear_control_port(struct control_port* node){
 }
 
 int is_all_down(struct control_port* cp_head){
+    printf("[TBL] is_all_down(): are all my control ports down?\n");    // REMOVE LATER: code for tracking Tables on a node
     for(struct control_port* cp_temp = cp_head;cp_temp;cp_temp = cp_temp->next){
         if(cp_temp->isUP) return 0;
     }
@@ -143,7 +144,7 @@ void printComputeInterfaces(compute_interface *head)
     compute_interface *ci_temp = head;
 
     printf("--- Compute Interfaces ---\n");
-    
+
     while(ci_temp)
     {
         printf("%s\n",ci_temp->port_name);
@@ -156,7 +157,7 @@ compute_interface* freeComputeInterfaces(compute_interface *interface)
     if(interface == NULL)
     {
         return NULL;
-    } 
+    }
 
     freeComputeInterfaces(interface->next);
     free(interface);
@@ -275,6 +276,44 @@ void print_VID_table(struct VID* VID_head){
         VID_temp = VID_temp->next;
     }
 }
+    // REMOVE LATER: code for tracking Tables on a node
+// Prints a VID list on one line, e.g. "1.2,2.1", or "-" if empty.    // REMOVE LATER: code for tracking Tables on a node
+void print_VID_list_inline(struct VID* VID_head){    // REMOVE LATER: code for tracking Tables on a node
+    if(VID_head == NULL){ printf("-"); return; }    // REMOVE LATER: code for tracking Tables on a node
+    for(struct VID* v = VID_head; v; v = v->next){    // REMOVE LATER: code for tracking Tables on a node
+        printf("%s", v->VID_name);    // REMOVE LATER: code for tracking Tables on a node
+        if(v->next) printf(",");    // REMOVE LATER: code for tracking Tables on a node
+    }    // REMOVE LATER: code for tracking Tables on a node
+}    // REMOVE LATER: code for tracking Tables on a node
+    // REMOVE LATER: code for tracking Tables on a node
+// Prints the whole accepted table (downlinks): port, isUP, VIDs, ut, rt. isUP=? means handshake not finished.    // REMOVE LATER: code for tracking Tables on a node
+static void tbl_print_accepted(struct VID_accepted_port* head){    // REMOVE LATER: code for tracking Tables on a node
+    printf("[TBL]   accepted table now:%s\n", head ? "" : " (empty)");    // REMOVE LATER: code for tracking Tables on a node
+    for(struct VID_accepted_port* p = head; p; p = p->next){    // REMOVE LATER: code for tracking Tables on a node
+        printf("[TBL]     %-5s isUP=", p->port_name);    // REMOVE LATER: code for tracking Tables on a node
+        if(p->cp) printf("%d", p->cp->isUP); else printf("?");    // REMOVE LATER: code for tracking Tables on a node
+        printf("  VIDs: "); print_VID_list_inline(p->VID_head);    // REMOVE LATER: code for tracking Tables on a node
+        printf("  ut: ");   print_VID_list_inline(p->ut ? p->ut->VID_head : NULL);    // REMOVE LATER: code for tracking Tables on a node
+        printf("  rt: ");   print_VID_list_inline(p->rt ? p->rt->VID_head : NULL);    // REMOVE LATER: code for tracking Tables on a node
+        printf("\n");    // REMOVE LATER: code for tracking Tables on a node
+    }    // REMOVE LATER: code for tracking Tables on a node
+    fflush(stdout);    // REMOVE LATER: code for tracking Tables on a node
+}    // REMOVE LATER: code for tracking Tables on a node
+    // REMOVE LATER: code for tracking Tables on a node
+// Prints the whole offered table (uplinks): port, isUP, VIDs, ut, rt. isUP=? means handshake not finished.    // REMOVE LATER: code for tracking Tables on a node
+static void tbl_print_offered(struct VID_offered_port* head){    // REMOVE LATER: code for tracking Tables on a node
+    printf("[TBL]   offered table now:%s\n", head ? "" : " (empty)");    // REMOVE LATER: code for tracking Tables on a node
+    for(struct VID_offered_port* p = head; p; p = p->next){    // REMOVE LATER: code for tracking Tables on a node
+        printf("[TBL]     %-5s isUP=", p->port_name);    // REMOVE LATER: code for tracking Tables on a node
+        if(p->cp) printf("%d", p->cp->isUP); else printf("?");    // REMOVE LATER: code for tracking Tables on a node
+        printf("  VIDs: "); print_VID_list_inline(p->VID_head);    // REMOVE LATER: code for tracking Tables on a node
+        printf("  ut: ");   print_VID_list_inline(p->ut ? p->ut->VID_head : NULL);    // REMOVE LATER: code for tracking Tables on a node
+        printf("  rt: ");   print_VID_list_inline(p->rt ? p->rt->VID_head : NULL);    // REMOVE LATER: code for tracking Tables on a node
+        printf("\n");    // REMOVE LATER: code for tracking Tables on a node
+    }    // REMOVE LATER: code for tracking Tables on a node
+    fflush(stdout);    // REMOVE LATER: code for tracking Tables on a node
+}    // REMOVE LATER: code for tracking Tables on a node
+
 
 
 // ============================================ function for unreachable ============================================ //
@@ -285,6 +324,8 @@ struct unreachable_table* add_to_unreachable_table(struct unreachable_table* ut,
     }else{
         ut->VID_head = add_to_VID_table(ut->VID_head,new_VID_name);
     }
+    printf("[TBL] add_to_unreachable_table(%s): adding VID to a ut -> ut now: ", new_VID_name);    // REMOVE LATER: code for tracking Tables on a node
+    print_VID_list_inline(ut->VID_head); printf("\n");    // REMOVE LATER: code for tracking Tables on a node
     return ut;
 }
 
@@ -303,6 +344,8 @@ struct VID* find_unreachable_VID_by_name(struct unreachable_table* ut, char* VID
 
 struct unreachable_table* remove_unreachable_VID_by_name(struct unreachable_table* ut, char* VID_name){
     ut->VID_head = remove_VID_by_name(ut->VID_head, VID_name);
+    printf("[TBL] remove_unreachable_VID_by_name(%s): removing VID from a ut -> ut now: ", VID_name);    // REMOVE LATER: code for tracking Tables on a node
+    print_VID_list_inline(ut->VID_head); printf("\n");    // REMOVE LATER: code for tracking Tables on a node
     return ut;
 }
 
@@ -320,6 +363,8 @@ struct reachable_table* add_to_reachable_table(struct reachable_table* rt, char*
     }else{
         rt->VID_head = add_to_VID_table(rt->VID_head,new_VID_name);
     }
+    printf("[TBL] add_to_reachable_table(%s): adding VID to an rt -> rt now: ", new_VID_name);    // REMOVE LATER: code for tracking Tables on a node
+    print_VID_list_inline(rt->VID_head); printf("\n");    // REMOVE LATER: code for tracking Tables on a node
     return rt;
 }
 
@@ -337,6 +382,8 @@ struct VID* find_reachable_VID_by_name(struct reachable_table* rt, char* VID_nam
 
 struct reachable_table* remove_reachable_VID_by_name(struct reachable_table* rt, char* VID_name){
     rt->VID_head = remove_VID_by_name(rt->VID_head, VID_name);
+    printf("[TBL] remove_reachable_VID_by_name(%s): removing VID from an rt -> rt now: ", VID_name);    // REMOVE LATER: code for tracking Tables on a node
+    print_VID_list_inline(rt->VID_head); printf("\n");    // REMOVE LATER: code for tracking Tables on a node
     return rt;
 }
 
@@ -373,6 +420,8 @@ struct VID_offered_port* add_to_offered_table(struct VID_offered_port* vop_head,
             vop_temp->VID_head = add_to_VID_table(vop_temp->VID_head, VID_name);
         }
     }
+    printf("[TBL] add_to_offered_table(%s, %s): adding VID to an uplink\n", new_port_name, VID_name);    // REMOVE LATER: code for tracking Tables on a node
+    tbl_print_offered(vop_head);    // REMOVE LATER: code for tracking Tables on a node
     return vop_head;
 }
 
@@ -389,12 +438,16 @@ struct VID_offered_port* build_VID_offered_port(char* new_port_name){
 
 struct VID_offered_port* find_offered_port_by_name(struct VID_offered_port* vop_head, char *port_name){
     struct VID_offered_port* vop_temp = vop_head;
+    printf("[TBL] find_offered_port_by_name(%s): is %s an uplink?\n", port_name, port_name);    // REMOVE LATER: code for tracking Tables on a node
+    tbl_print_offered(vop_head);    // REMOVE LATER: code for tracking Tables on a node
     while(vop_temp){
         if(!strcmp(vop_temp->port_name, port_name)){
+            printf("[TBL]   -> yes, %s is an uplink\n", port_name);    // REMOVE LATER: code for tracking Tables on a node
             return vop_temp;
         }
         vop_temp = vop_temp->next;
     }
+    printf("[TBL]   -> no, %s is not an uplink\n", port_name);    // REMOVE LATER: code for tracking Tables on a node
     return NULL;
 }
 
@@ -427,19 +480,22 @@ size_t count_available_offered_port(struct VID_offered_port* vop_head, char** st
                 }
                 counter++;
             }
-        }  
+        }
     }
     return counter;
 }
 
 
 size_t get_offered_VIDs_by_port_name(struct VID_offered_port* vop_head, char* port_name, char **store_array){
+    printf("[TBL] get_offered_VIDs_by_port_name(%s): reading the VIDs of one uplink\n", port_name);    // REMOVE LATER: code for tracking Tables on a node
     struct VID* VID_temp = find_offered_port_by_name(vop_head, port_name)->VID_head;
     return get_all_VIDs(VID_temp, store_array);
 }
 
 
 size_t get_reachable_VIDs_from_offered_ports(struct VID_offered_port* vop_head, char** store_array){
+    printf("[TBL] get_reachable_VIDs_from_offered_ports(): collecting rt VIDs from all up uplinks\n");    // REMOVE LATER: code for tracking Tables on a node
+    tbl_print_offered(vop_head);    // REMOVE LATER: code for tracking Tables on a node
     struct VID_offered_port* vop_temp = vop_head;
     size_t counter = 0;
     for(;vop_temp;vop_temp = vop_temp->next){
@@ -452,6 +508,8 @@ size_t get_reachable_VIDs_from_offered_ports(struct VID_offered_port* vop_head, 
 
 
 size_t get_unreachable_VIDs_from_offered_ports(struct VID_offered_port* vop_head, char** store_array){
+    printf("[TBL] get_unreachable_VIDs_from_offered_ports(): collecting blocked (ut) VIDs from all up uplinks\n");    // REMOVE LATER: code for tracking Tables on a node
+    tbl_print_offered(vop_head);    // REMOVE LATER: code for tracking Tables on a node
     struct VID_offered_port* vop_temp = vop_head;
     size_t counter = 0;
     for(;vop_temp;vop_temp = vop_temp->next){
@@ -459,23 +517,34 @@ size_t get_unreachable_VIDs_from_offered_ports(struct VID_offered_port* vop_head
             counter += get_all_VIDs(vop_temp->ut->VID_head, store_array + counter);
         }
     }
+    printf("[TBL]   -> collected %zu VIDs: ", counter);    // REMOVE LATER: code for tracking Tables on a node
+    for(size_t i = 0; store_array != NULL && i < counter; i++) printf("%s%s", store_array[i], (i + 1 < counter) ? "," : "");    // REMOVE LATER: code for tracking Tables on a node
+    printf("\n");    // REMOVE LATER: code for tracking Tables on a node
     return counter;
 }
 
 
 int is_unreachable_and_reachable_empty(struct VID_offered_port* vop_head){
+    printf("[TBL] is_unreachable_and_reachable_empty(): is any uplink still clean (empty ut and rt)?\n");    // REMOVE LATER: code for tracking Tables on a node
+    tbl_print_offered(vop_head);    // REMOVE LATER: code for tracking Tables on a node
     struct VID_offered_port* vop_temp = vop_head;
     for(;vop_temp;vop_temp = vop_temp->next){
+        if(vop_temp->ut->VID_head == NULL && vop_temp->rt->VID_head == NULL) printf("[TBL]   -> yes, %s is clean\n", vop_temp->port_name);    // REMOVE LATER: code for tracking Tables on a node
         if(vop_temp->ut->VID_head == NULL && vop_temp->rt->VID_head == NULL) return 1;
     }
+    printf("[TBL]   -> no clean uplink\n");    // REMOVE LATER: code for tracking Tables on a node
     return 0;
 }
 
 int is_all_offered_ports_down(struct VID_offered_port* vop_head){
+    printf("[TBL] is_all_offered_ports_down(): are all my uplinks down?\n");    // REMOVE LATER: code for tracking Tables on a node
+    tbl_print_offered(vop_head);    // REMOVE LATER: code for tracking Tables on a node
     struct VID_offered_port* vop_temp = vop_head;
     for(;vop_temp;vop_temp = vop_temp->next){
+        if(vop_temp->cp->isUP) printf("[TBL]   -> no, %s is still up\n", vop_temp->port_name);    // REMOVE LATER: code for tracking Tables on a node
         if(vop_temp->cp->isUP) return 0;
     }
+    printf("[TBL]   -> yes, all uplinks are down\n");    // REMOVE LATER: code for tracking Tables on a node
     return 1;
 }
 
@@ -518,6 +587,8 @@ struct VID_accepted_port* add_to_accepted_table(struct VID_accepted_port* vap_he
             vap_temp->VID_head = add_to_VID_table(vap_temp->VID_head, VID_name);
         }
     }
+    printf("[TBL] add_to_accepted_table(%s, %s): adding VID to a downlink\n", new_port_name, VID_name);    // REMOVE LATER: code for tracking Tables on a node
+    tbl_print_accepted(vap_head);    // REMOVE LATER: code for tracking Tables on a node
     return vap_head;
 }
 
@@ -536,16 +607,20 @@ struct VID_accepted_port* build_VID_accepted_port(char* new_port_name){
 
 struct VID_accepted_port* find_accepted_port_by_name(struct VID_accepted_port* vap_head, char *port_name){
     struct VID_accepted_port* vap_temp = vap_head;
+    printf("[TBL] find_accepted_port_by_name(%s): is %s a downlink?\n", port_name, port_name);    // REMOVE LATER: code for tracking Tables on a node
+    tbl_print_accepted(vap_head);    // REMOVE LATER: code for tracking Tables on a node
     while(vap_temp){
         if(!strcmp(vap_temp->port_name, port_name)){
+            printf("[TBL]   -> yes, %s is a downlink\n", port_name);    // REMOVE LATER: code for tracking Tables on a node
             return vap_temp;
         }
         vap_temp = vap_temp->next;
     }
+    printf("[TBL]   -> no, %s is not a downlink\n", port_name);    // REMOVE LATER: code for tracking Tables on a node
     return NULL;
 }
 
-struct VID_accepted_port* find_accepted_port_by_VID(struct VID_accepted_port* vap_head, char *VID_name){// should add a check if the VID isUP or not
+struct VID_accepted_port* find_accepted_port_by_VID(struct VID_accepted_port* vap_head, char *VID_name){
 
     size_t dest_VID_len = strlen(VID_name);
 
@@ -562,7 +637,7 @@ struct VID_accepted_port* find_accepted_port_by_VID(struct VID_accepted_port* va
             }
             VID_temp = VID_temp->next;
         }
-        
+
         vap_temp = vap_temp->next;
     }
 
@@ -571,11 +646,14 @@ struct VID_accepted_port* find_accepted_port_by_VID(struct VID_accepted_port* va
 
 
 size_t get_accepted_VIDs_by_port_name(struct VID_accepted_port* vap_head, char* port_name, char **store_array){
+    printf("[TBL] get_accepted_VIDs_by_port_name(%s): reading the VIDs of one downlink (sent as root prefix)\n", port_name);    // REMOVE LATER: code for tracking Tables on a node
     struct VID* VID_temp = find_accepted_port_by_name(vap_head, port_name)->VID_head;
     return get_all_VIDs(VID_temp, store_array);
 }
 
 size_t get_all_accepted_VIDs(struct VID_accepted_port* vap_head, char **store_array){
+    printf("[TBL] get_all_accepted_VIDs(): collecting VIDs from all up downlinks\n");    // REMOVE LATER: code for tracking Tables on a node
+    tbl_print_accepted(vap_head);    // REMOVE LATER: code for tracking Tables on a node
     size_t counter = 0;
     for(struct VID_accepted_port* vap_temp = vap_head;vap_temp;vap_temp = vap_temp->next){
         if(vap_temp->cp->isUP){
